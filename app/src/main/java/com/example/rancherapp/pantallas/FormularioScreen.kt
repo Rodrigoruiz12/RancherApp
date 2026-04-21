@@ -2,6 +2,7 @@ package com.example.rancherapp.pantallas
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -12,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -133,13 +135,15 @@ fun FormularioScreen(onVolver: () -> Unit) {
             OutlinedTextField(
                 value = perimetroToracico, onValueChange = { perimetroToracico = it },
                 label = { Text("Contorno del Pecho (PT)") }, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Ej: 195") }
+                placeholder = { Text("Ej: 195") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = longitudCuerpo, onValueChange = { longitudCuerpo = it },
                 label = { Text("Largo del Cuerpo (LC)") }, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Ej: 150") }
+                placeholder = { Text("Ej: 150") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
 
             Spacer(modifier = Modifier.height(24.dp))
