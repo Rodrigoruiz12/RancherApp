@@ -30,7 +30,7 @@ fun PantallaPrincipal(onIrACamara: () -> Unit, onIrAFormulario: () -> Unit) {
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Bienvenido al sistema de pesaje",
+                text = "Bienvenido al sistema de pesaje!",
                 style = MaterialTheme.typography.headlineSmall
             )
 
@@ -40,7 +40,7 @@ fun PantallaPrincipal(onIrACamara: () -> Unit, onIrAFormulario: () -> Unit) {
                 onClick = onIrACamara, // Conectamos la acción aquí
                 modifier = Modifier.fillMaxWidth().height(55.dp)
             ) {
-                Text("Paso 1: Capturar Fotografía")
+                Text("Escanear Fotografía")
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -52,7 +52,7 @@ fun PantallaPrincipal(onIrACamara: () -> Unit, onIrAFormulario: () -> Unit) {
                     containerColor = MaterialTheme.colorScheme.secondary
                 )
             ) {
-                Text("Paso 2: Ingresar Datos Zootécnicos")
+                Text("Ingresar Datos Del Animal")
             }
         }
     }

@@ -2,126 +2,186 @@ package com.example.rancherapp.pantallas
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.rancherapp.modelos.BovinoData
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// --- LÓGICA DE CÁLCULO (Se mantiene igual, solo cambia el nombre de la especie) ---
+fun calcularPesoPorEspecie(tipo: String, pt: Double, lc: Double): Int {
+    return when (tipo) {
+        "Vacas / Toros" -> ((pt * pt * lc) / 10840).toInt()
+        "Caballos" -> ((pt * pt * lc) / 11880).toInt()
+        "Ovejas" -> ((pt * pt * lc) / 15140).toInt()
+        "Cerdos" -> ((pt * lc) / 142).toInt()
+        else -> ((pt * pt * lc) / 10840).toInt()
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormularioScreen(onVolver: () -> Unit) {
-    // Estados para cada variable definida en la problemática del proyecto
-    var edad by remember { mutableStateOf("") }
-    var alimentacion by remember { mutableStateOf("") }
-    var ambiente by remember { mutableStateOf("") }
-    var estadoSanitario by remember { mutableStateOf("") }
-    var raza by remember { mutableStateOf("") }
-    var pesoInicial by remember { mutableStateOf("") }
-    var cantidad by remember { mutableStateOf("") }
+    var perimetroToracico by remember { mutableStateOf("") }
+    var longitudCuerpo by remember { mutableStateOf("") }
 
-    val scrollState = rememberScrollState()
+    // --- 1. ESPECIES CON NOMBRES COMUNES ---
+    val especies = listOf("Vacas / Toros", "Caballos", "Ovejas", "Cerdos")
+    var expandidoEspecie by remember { mutableStateOf(false) }
+    var especieSeleccionada by remember { mutableStateOf(especies[0]) }
 
+    // --- 2. RAZAS CON TÉRMINOS CHILENOS ---
+    val razasPorEspecie = mapOf(
+        "Vacas / Toros" to listOf("Angus", "Hereford", "Clavel (Overo Colorado)", "Holstein (Lechera)", "Jersey", "Mestizo" , "Criollo", "Otro / Desconocido"),
+        "Caballos" to listOf("Caballo Chileno (Criollo)", "Fina Sangre (Carreras)", "Cuarto de Milla", "Percherón (Tiro)", "Otro / Desconocido"),
+        "Ovejas" to listOf("Cara Negra (Suffolk)", "Corriedale", "Merino", "Mestiza ", "Criolla", "Otro / Desconocido"),
+        "Cerdos" to listOf("Cerdo Blanco (Landrace/York)", "Duroc (Colorado)", "Pietrain", "Criollo", "Otro / Desconocido")
+    )
+    var expandidoRaza by remember { mutableStateOf(false) }
+    var razaSeleccionada by remember { mutableStateOf("Mestizo / Criollo") }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Datos del Bovino") },
-                navigationIcon = {
-                    TextButton(onClick = onVolver) { Text("< Volver") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            )
+    // --- 3. ALIMENTACIÓN (En vez de Dieta) ---
+    val tiposAlimentacion = listOf("Solo Pasto", "Engorda (Corral/Granos)", "Mixta (Pasto y Suplemento)", "Otro / Desconocido")
+    var expandidoAlimentacion by remember { mutableStateOf(false) }
+    var alimentacionSeleccionada by remember { mutableStateOf("Solo Pasto") }
+
+    val scope = rememberCoroutineScope()
+    var estaCargando by remember { mutableStateOf(false) }
+    var pesoFinalCalculado by remember { mutableStateOf<Int?>(null) }
+
+    if (pesoFinalCalculado != null) {
+        // VISTA DE RESULTADOS
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(Icons.Default.Check, null, tint = Color(0xFF4CAF50), modifier = Modifier.size(100.dp))
+            Text("¡Peso Calculado!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(20.dp))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$especieSeleccionada - $razaSeleccionada", style = MaterialTheme.typography.titleMedium)
+                    Text("${pesoFinalCalculado} kg", fontSize = 54.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                    Text("Alimentación: $alimentacionSeleccionada", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(modifier = Modifier.height(32.dp))
+            Button(onClick = { pesoFinalCalculado = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Nueva Medición") }
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-                .verticalScroll(scrollState),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Variables de Entrada para el Modelo",
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            // Edad en Meses
-            OutlinedTextField(
-                value = edad,
-                onValueChange = { edad = it },
-                label = { Text("Edad (Meses)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Raza
-            OutlinedTextField(
-                value = raza,
-                onValueChange = { raza = it },
-                label = { Text("Raza (Angus, Charoline, Limosin, Hereford)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Alimentación
-            OutlinedTextField(
-                value = alimentacion,
-                onValueChange = { alimentacion = it },
-                label = { Text("Tipo de Dieta") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Ambiente
-            OutlinedTextField(
-                value = ambiente,
-                onValueChange = { ambiente = it },
-                label = { Text("Ambiente / Lugar") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Estado Sanitario
-            OutlinedTextField(
-                value = estadoSanitario,
-                onValueChange = { estadoSanitario = it },
-                label = { Text("Días desde Antiparasitario") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Peso Inicial
-            OutlinedTextField(
-                value = pesoInicial,
-                onValueChange = { pesoInicial = it },
-                label = { Text("Peso Inicial (Kg)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Cantidad
-            OutlinedTextField(
-                value = cantidad,
-                onValueChange = { cantidad = it },
-                label = { Text("Cantidad de Animales") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
+    } else {
+        // FORMULARIO PRINCIPAL
+        Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onVolver) { Icon(Icons.Default.ArrowBack, "Atrás") }
+                Text("Ficha del Animal", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            // SECCIÓN 1: ¿QUÉ ANIMAL ES?
+            Text("1. Datos del Animal", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Dropdown Especie
+            ExposedDropdownMenuBox(expanded = expandidoEspecie, onExpandedChange = { expandidoEspecie = !expandidoEspecie }) {
+                OutlinedTextField(
+                    value = especieSeleccionada, onValueChange = {}, readOnly = true,
+                    label = { Text("¿Qué animal es?") }, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandidoEspecie) }
+                )
+                ExposedDropdownMenu(expanded = expandidoEspecie, onDismissRequest = { expandidoEspecie = false }) {
+                    especies.forEach { esp ->
+                        DropdownMenuItem(text = { Text(esp) }, onClick = {
+                            especieSeleccionada = esp
+                            razaSeleccionada = if (esp == "Ovejas") "Mestiza / Criolla" else "Mestizo / Criollo"
+                            expandidoEspecie = false
+                        })
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Dropdown Raza
+            ExposedDropdownMenuBox(expanded = expandidoRaza, onExpandedChange = { expandidoRaza = !expandidoRaza }) {
+                OutlinedTextField(
+                    value = razaSeleccionada, onValueChange = {}, readOnly = true,
+                    label = { Text("Raza") }, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandidoRaza) }
+                )
+                ExposedDropdownMenu(expanded = expandidoRaza, onDismissRequest = { expandidoRaza = false }) {
+                    razasPorEspecie[especieSeleccionada]?.forEach { rz ->
+                        DropdownMenuItem(text = { Text(rz) }, onClick = {
+                            razaSeleccionada = rz
+                            expandidoRaza = false
+                        })
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // SECCIÓN 2: MEDIDAS
+            Text("2. Medidas (en centímetros)", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = perimetroToracico, onValueChange = { perimetroToracico = it },
+                label = { Text("Contorno del Pecho (PT)") }, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Ej: 195") }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = longitudCuerpo, onValueChange = { longitudCuerpo = it },
+                label = { Text("Largo del Cuerpo (LC)") }, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Ej: 150") }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // SECCIÓN 3: ALIMENTACIÓN
+            Text("3. Alimentación", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ExposedDropdownMenuBox(expanded = expandidoAlimentacion, onExpandedChange = { expandidoAlimentacion = !expandidoAlimentacion }) {
+                OutlinedTextField(
+                    value = alimentacionSeleccionada, onValueChange = {}, readOnly = true,
+                    label = { Text("¿Cómo se alimenta?") }, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandidoAlimentacion) }
+                )
+                ExposedDropdownMenu(expanded = expandidoAlimentacion, onDismissRequest = { expandidoAlimentacion = false }) {
+                    tiposAlimentacion.forEach { alim ->
+                        DropdownMenuItem(text = { Text(alim) }, onClick = {
+                            alimentacionSeleccionada = alim
+                            expandidoAlimentacion = false
+                        })
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
             Button(
                 onClick = {
-                    // Aquí es donde empaquetarías todo en el objeto BovinoData
-                    // para enviarlo al servidor de Node.js
+                    val pt = perimetroToracico.toDoubleOrNull() ?: 0.0
+                    val lc = longitudCuerpo.toDoubleOrNull() ?: 0.0
+                    scope.launch {
+                        estaCargando = true
+                        delay(1200)
+                        pesoFinalCalculado = calcularPesoPorEspecie(especieSeleccionada, pt, lc)
+                        estaCargando = false
+                    }
                 },
-                modifier = Modifier.fillMaxWidth().height(55.dp)
+                modifier = Modifier.fillMaxWidth().height(60.dp),
+                enabled = !estaCargando && perimetroToracico.isNotEmpty() && longitudCuerpo.isNotEmpty()
             ) {
-                Text("Predecir Peso Final")
+                if (estaCargando) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                else Text("Calcular Peso Ahora", fontSize = 18.sp)
             }
         }
     }
