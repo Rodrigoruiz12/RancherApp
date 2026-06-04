@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 1
+names: ['Vaca-IA-Prueba']
+
+roboflow:
+  workspace: lobytes-workspace
+  project: vaca-ia-prueba
+  version: 6
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/lobytes-workspace/vaca-ia-prueba/dataset/6
