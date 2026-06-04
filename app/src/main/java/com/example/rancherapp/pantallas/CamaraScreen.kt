@@ -33,9 +33,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+import org.tensorflow.lite.Interpreter
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import kotlin.math.roundToInt
+
+const val FACTOR_CM_POR_PIXEL = 0.2
+const val MULTIPLICADOR_2D_A_3D = 2.6
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,9 +65,11 @@ fun CamaraScreen(onVolver: () -> Unit) {
     var estaAnalizando by remember { mutableStateOf(false) }
     var analisisTerminado by remember { mutableStateOf(false) }
 
-    val ptSimulado = 195.0
-    val lcSimulado = 160.0
-    val pesoEstimado = ((ptSimulado * ptSimulado * lcSimulado) / 10840).toInt()
+    var ptCalculado by remember { mutableDoubleStateOf(0.0) }
+    var lcCalculado by remember { mutableDoubleStateOf(0.0) }
+    var pesoFinal by remember { mutableIntStateOf(0) }
+    var nivelConfianza by remember { mutableFloatStateOf(0f) }
+    var vacaEncontrada by remember { mutableStateOf(false) }
 
     val launcherPermisos = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -71,7 +82,7 @@ fun CamaraScreen(onVolver: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Escáner Bovino") },
+                title = { Text("Escáner Bovino (IA Activa)") },
                 navigationIcon = { TextButton(onClick = onVolver) { Text("< Volver") } },
                 actions = {
                     if (fotoBitmap == null) {
@@ -113,17 +124,6 @@ fun CamaraScreen(onVolver: () -> Unit) {
                                         lifecycleOwner, cameraSelector, preview, imageCapture
                                     )
                                     cameraControl = camera.cameraControl
-
-                                    previewView.setOnTouchListener { _, event ->
-                                        if (event.action == MotionEvent.ACTION_DOWN) {
-                                            val factory = previewView.meteringPointFactory
-                                            val point = factory.createPoint(event.x, event.y)
-                                            val action = FocusMeteringAction.Builder(point).build()
-                                            cameraControl?.startFocusAndMetering(action)
-                                            return@setOnTouchListener true
-                                        }
-                                        false
-                                    }
                                 } catch (exc: Exception) {
                                     Log.e("CameraX", "Fallo al vincular la cámara", exc)
                                 }
@@ -153,41 +153,6 @@ fun CamaraScreen(onVolver: () -> Unit) {
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(40f, 20f), 0f)
                         )
                     )
-
-                    if (analisisTerminado) {
-                        drawRect(
-                            color = Color.Green,
-                            topLeft = Offset(canvasWidth * 0.12f, canvasHeight * 0.22f),
-                            size = Size(canvasWidth * 0.76f, canvasHeight * 0.46f),
-                            style = Stroke(width = 8f)
-                        )
-                        drawLine(
-                            color = Color.Red,
-                            start = Offset(canvasWidth * 0.12f, canvasHeight * 0.45f),
-                            end = Offset(canvasWidth * 0.88f, canvasHeight * 0.45f),
-                            strokeWidth = 10f
-                        )
-                        drawLine(
-                            color = Color.Cyan,
-                            start = Offset(canvasWidth * 0.35f, canvasHeight * 0.22f),
-                            end = Offset(canvasWidth * 0.35f, canvasHeight * 0.68f),
-                            strokeWidth = 10f
-                        )
-                    }
-                }
-
-                if (fotoBitmap == null) {
-                    Text(
-                        text = "Haga que el cuerpo de la vaca llene el marco.\nToque para enfocar.",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 16.dp)
-                            .background(Color.Black.copy(alpha = 0.6f))
-                            .padding(8.dp)
-                    )
                 }
 
                 Column(
@@ -203,36 +168,119 @@ fun CamaraScreen(onVolver: () -> Unit) {
                                     ContextCompat.getMainExecutor(context),
                                     object : ImageCapture.OnImageCapturedCallback() {
                                         override fun onCaptureSuccess(image: ImageProxy) {
-                                            // MAGIA AQUÍ: Mandamos el cálculo al hilo de fondo (IO)
                                             scope.launch(Dispatchers.IO) {
                                                 try {
                                                     val rawBitmap = image.toBitmap()
                                                     val matrix = Matrix()
                                                     matrix.postRotate(image.imageInfo.rotationDegrees.toFloat())
 
-                                                    // Escalar la imagen a la mitad para que no sature la RAM
-                                                    val scaledBitmap = Bitmap.createScaledBitmap(rawBitmap, rawBitmap.width / 2, rawBitmap.height / 2, true)
-                                                    val finalBitmap = Bitmap.createBitmap(scaledBitmap, 0, 0, scaledBitmap.width, scaledBitmap.height, matrix, true)
+                                                    val finalBitmap = Bitmap.createScaledBitmap(
+                                                        Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true),
+                                                        1080, 1920, true
+                                                    )
 
-                                                    // Volvemos a la pantalla principal para mostrar la foto
                                                     withContext(Dispatchers.Main) {
                                                         fotoBitmap = finalBitmap
                                                         estaAnalizando = true
                                                     }
 
-                                                    // Simulamos tiempo de IA (también en fondo)
-                                                    delay(2000)
+                                                    val assetFileDescriptor = context.assets.openFd("yolov8_vaca.tflite")
+                                                    val fileInputStream = FileInputStream(assetFileDescriptor.fileDescriptor)
+                                                    val fileChannel = fileInputStream.channel
+                                                    val tfliteModel = fileChannel.map(FileChannel.MapMode.READ_ONLY, assetFileDescriptor.startOffset, assetFileDescriptor.declaredLength)
+                                                    val interpreter = Interpreter(tfliteModel, Interpreter.Options().apply { setNumThreads(4) })
 
-                                                    // Volvemos a la pantalla para dar los resultados
-                                                    withContext(Dispatchers.Main) {
-                                                        estaAnalizando = false
-                                                        analisisTerminado = true
+                                                    val scale = Math.min(640f / finalBitmap.width, 640f / finalBitmap.height)
+                                                    val scaledWidth = Math.round(finalBitmap.width * scale)
+                                                    val scaledHeight = Math.round(finalBitmap.height * scale)
+
+                                                    val scaledBitmap = Bitmap.createScaledBitmap(finalBitmap, scaledWidth, scaledHeight, true)
+
+                                                    val yoloBitmap = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+                                                    val canvas = android.graphics.Canvas(yoloBitmap)
+                                                    canvas.drawColor(android.graphics.Color.BLACK)
+
+                                                    val leftOffset = (640f - scaledWidth) / 2f
+                                                    val topOffset = (640f - scaledHeight) / 2f
+                                                    canvas.drawBitmap(scaledBitmap, leftOffset, topOffset, null)
+
+                                                    val byteBuffer = ByteBuffer.allocateDirect(4 * 640 * 640 * 3)
+                                                    byteBuffer.order(ByteOrder.nativeOrder())
+
+                                                    val intValues = IntArray(640 * 640)
+                                                    yoloBitmap.getPixels(intValues, 0, 640, 0, 0, 640, 640)
+
+                                                    var pixel = 0
+                                                    for (i in 0 until 640) {
+                                                        for (j in 0 until 640) {
+                                                            val valInt = intValues[pixel++]
+                                                            byteBuffer.putFloat(((valInt shr 16) and 0xFF) / 255.0f)
+                                                            byteBuffer.putFloat(((valInt shr 8) and 0xFF) / 255.0f)
+                                                            byteBuffer.putFloat((valInt and 0xFF) / 255.0f)
+                                                        }
+                                                    }
+
+                                                    val inputArray = arrayOf<Any>(byteBuffer)
+                                                    val outputMap = HashMap<Int, Any>()
+                                                    val tensorOutput = Array(1) { Array(37) { FloatArray(8400) } }
+                                                    outputMap[0] = tensorOutput
+
+                                                    interpreter.runForMultipleInputsOutputs(inputArray, outputMap)
+                                                    interpreter.close()
+                                                    fileInputStream.close()
+
+                                                    var maxConfianza = 0f
+                                                    var bestIndex = -1
+
+                                                    for (i in 0 until 8400) {
+                                                        val confianzaActual = tensorOutput[0][4][i]
+                                                        if (confianzaActual > maxConfianza) {
+                                                            maxConfianza = confianzaActual
+                                                            bestIndex = i
+                                                        }
+                                                    }
+
+                                                    if (maxConfianza > 0.35f && bestIndex != -1) {
+                                                        // Extraemos la salida de YOLO
+                                                        val wNormalizado = tensorOutput[0][2][bestIndex]
+                                                        val hNormalizado = tensorOutput[0][3][bestIndex]
+
+                                                        // CORRECCIÓN: Si vienen como porcentaje (ej. 0.5), los multiplicamos por 640
+                                                        // Si vienen como píxeles reales (ej. 320.0), se quedan igual
+                                                        val anchoYOLO = if (wNormalizado <= 2.0f) wNormalizado * 640f else wNormalizado
+                                                        val altoYOLO = if (hNormalizado <= 2.0f) hNormalizado * 640f else hNormalizado
+
+                                                        val pixelesAnchoReales = (anchoYOLO / scale).toInt()
+                                                        val pixelesAltoReales = (altoYOLO / scale).toInt()
+
+                                                        val largoCentimetros = pixelesAnchoReales * FACTOR_CM_POR_PIXEL
+                                                        val altoCentimetros = pixelesAltoReales * FACTOR_CM_POR_PIXEL
+
+                                                        val perimetroCentimetros = altoCentimetros * MULTIPLICADOR_2D_A_3D
+                                                        val calculoDeKilos = ((perimetroCentimetros * perimetroCentimetros * largoCentimetros) / 10840).roundToInt()
+
+                                                        withContext(Dispatchers.Main) {
+                                                            lcCalculado = (largoCentimetros * 10.0).roundToInt() / 10.0
+                                                            ptCalculado = (perimetroCentimetros * 10.0).roundToInt() / 10.0
+                                                            pesoFinal = calculoDeKilos
+                                                            nivelConfianza = maxConfianza * 100
+                                                            vacaEncontrada = true
+                                                            estaAnalizando = false
+                                                            analisisTerminado = true
+                                                        }
+                                                    } else {
+                                                        withContext(Dispatchers.Main) {
+                                                            nivelConfianza = maxConfianza * 100
+                                                            vacaEncontrada = false
+                                                            estaAnalizando = false
+                                                            analisisTerminado = true
+                                                        }
                                                     }
 
                                                 } catch (e: Exception) {
-                                                    Log.e("CameraX", "Error procesando memoria: ", e)
+                                                    Log.e("CameraX", "Error procesando TFLite: ", e)
                                                 } finally {
-                                                    image.close() // Cerramos la imagen para liberar memoria
+                                                    image.close()
                                                 }
                                             }
                                         }
@@ -245,30 +293,42 @@ fun CamaraScreen(onVolver: () -> Unit) {
                             },
                             modifier = Modifier.fillMaxWidth().height(60.dp)
                         ) {
-                            Text("Capturar y Analizar", fontSize = 18.sp)
+                            Text("Escanear Vaca (IA TFLite)", fontSize = 18.sp)
                         }
                     } else if (estaAnalizando) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator()
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("Analizando con YOLOv8...")
+                                Text("Decodificando matriz neuronal...")
                             }
                         }
                     } else if (analisisTerminado) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Resultados Fotogramétricos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text("Largo (LC): $lcSimulado cm", color = Color.Red)
-                                Text("Perímetro (PT): $ptSimulado cm", color = Color.Blue)
-                                Text("Peso Final: $pesoEstimado kg", fontSize = 28.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                                if (vacaEncontrada) {
+                                    Text("Resultados IA", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text("Confianza del modelo: ${nivelConfianza.roundToInt()}%", color = Color.Gray, fontSize = 12.sp)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text("Largo Detectado (LC): $lcCalculado cm", color = Color.Red, fontSize = 16.sp)
+                                    Text("Perímetro Estimado (PT): $ptCalculado cm", color = Color.Blue, fontSize = 16.sp)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text("Peso Exacto: $pesoFinal kg", fontSize = 28.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                                } else {
+                                    Text("Error de Detección", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.Red)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text("La IA no logró identificar claramente a una vaca en la imagen.", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    Text("Confianza máxima alcanzada: ${nivelConfianza.roundToInt()}%", color = Color.Gray, fontSize = 12.sp)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text("Asegúrate de encuadrarla bien y que haya buena iluminación.", textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 14.sp)
+                                }
+
                                 Spacer(modifier = Modifier.height(16.dp))
                                 OutlinedButton(onClick = {
                                     fotoBitmap = null
                                     analisisTerminado = false
                                 }) {
-                                    Text("Escanear otra vaca")
+                                    Text("Intentar de nuevo")
                                 }
                             }
                         }

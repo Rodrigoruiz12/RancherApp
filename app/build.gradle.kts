@@ -11,6 +11,12 @@ android {
         }
     }
 
+    // --- Para que no se comprima el archivotflite ---
+    androidResources {
+        noCompress += "tflite"
+    }
+    // -----------------------------------------------------
+
     defaultConfig {
         applicationId = "com.example.rancherapp"
         minSdk = 24
@@ -56,10 +62,15 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-// Librerías de CameraX para la cámara en vivo
+
+    // Librerías de CameraX para la cámara en vivo
     val camerax_version = "1.3.1"
     implementation("androidx.camera:camera-core:${camerax_version}")
     implementation("androidx.camera:camera-camera2:${camerax_version}")
     implementation("androidx.camera:camera-lifecycle:${camerax_version}")
     implementation("androidx.camera:camera-view:${camerax_version}")
+
+    // Motor de TensorFlow Lite para ejecutar la IA (Versiones estables para evitar choque de namespaces)
+    implementation("org.tensorflow:tensorflow-lite:2.13.0")
+    implementation("org.tensorflow:tensorflow-lite-support:0.4.3")
 }
