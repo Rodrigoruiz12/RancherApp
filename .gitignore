@@ -1,0 +1,5 @@
+runs/
+dataset_v1/
+__pycache__/
+*.cache
+venv_vacas/
